@@ -1,0 +1,86 @@
+{
+  "campaign": "all",
+  "categorical_feature_indices": [
+    0,
+    1,
+    2,
+    3,
+    5,
+    6,
+    9,
+    10,
+    11
+  ],
+  "decision": "recommend_online_ab",
+  "feature_schema": [
+    "user_feature_0",
+    "user_feature_1",
+    "user_feature_2",
+    "user_feature_3",
+    "hour",
+    "action",
+    "position",
+    "user_item_affinity",
+    "item_feature_0",
+    "item_feature_1",
+    "item_feature_2",
+    "item_feature_3"
+  ],
+  "final_test_rows": 274866,
+  "item_context_sha256": "cb725152495bb9ed90088c79eb181ce53da2aab60ed60fbf613b479f4c3a3dda",
+  "model_bundle_schema_version": 1,
+  "model_sha256": "4847da022219895160ba918e6a5a2b0c9f1887cc617d8de823ad80435012955d",
+  "n_actions": 80,
+  "policy": {
+    "epsilon": null,
+    "gamma": 425570.728250932,
+    "matched_epsilon": 0.04,
+    "name": "squarecb-matched-0.04",
+    "type": "squarecb"
+  },
+  "seed": 12345,
+  "selected_on_selection": true,
+  "training_data_sha256": "c71db50f76f065d49a9897ac985f4f4df5ccccb5211de9dd84b20093536c374d",
+  "training_end_time": 1575024562170850,
+  "training_rows": 1099461,
+  "user_category_mappings": [
+    {
+      "4ae385d792f81dde128124a925a830de": 3,
+      "574464659df0fc5bac579eff2b1fff99": 0,
+      "81ce123cbb5bd8ce818f60fb3586bba5": 1,
+      "cef3390ed299c09874189c387777674a": 2
+    },
+    {
+      "03a5648a76832f83c859d46bc06cb64a": 1,
+      "2d03db5543b14483e52d761760686b64": 2,
+      "6ff54aa8ff7a9dde75161c20a3ee4231": 3,
+      "8b50621825ffd909dd8d8317d366271f": 5,
+      "a05b66683c9a38a761122e14ef9a0f6c": 0,
+      "f1c2d6a32ec39249160cf784b63f4c6f": 4
+    },
+    {
+      "2723d2eb8bba04e0362098011fa3997b": 1,
+      "302deff13f835d731df1c842eed95971": 4,
+      "3a845d98884c222862996aadd75584c5": 0,
+      "719dab53a7560218a9d1f96b25d6fa32": 3,
+      "7ae37150e596e6e8f19e27a06bd4d359": 8,
+      "7bc94a2da491829b777c49c4b5e480f2": 5,
+      "9b2d331c329ceb74d3dcfb48d8798c78": 6,
+      "9f4e8271d3d3014af5f35124c2de5082": 7,
+      "c2e4f76cdbabecd33b8c762aeef386b3": 2,
+      "c7cce49040b6630e9b5484dfcc0e6cd1": 9
+    },
+    {
+      "05b76f5e97e51128862059ac7df9e42a": 6,
+      "06128286bcc64b6a4b0fb7bc0328fe17": 4,
+      "1f5491ca59138af653430c90c33319b5": 9,
+      "270b3e1c052b4f2e9c90bf0ebeb84f34": 5,
+      "397559c512c5db37e09011ba61bcc333": 0,
+      "3aef83d337306549f1f8ca5a8b8ecff8": 7,
+      "9bde591ffaab8d54c457448e4dca6f53": 2,
+      "c39b0c7dd5d4eb9a18e7db6ba2f258f8": 1,
+      "ec6cfbbf6c92863522964288cddad06c": 8,
+      "f97571b9c14a786aab269f0b427d2a85": 3
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.py[cod]
+artifacts/runtime/
+data/raw/*
+data/extracted/*
+data/parquet/*
+!data/raw/.gitkeep
+!data/extracted/.gitkeep
+!data/parquet/.gitkeep

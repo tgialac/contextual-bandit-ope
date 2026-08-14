@@ -1,0 +1,79 @@
+{
+  "ab_ground_truth": {
+    "all": {
+      "absolute_uplift": 0.0014838912046733405,
+      "control_rows": 1374327,
+      "decision": "promote",
+      "treatment_rows": 12357200
+    },
+    "men": {
+      "absolute_uplift": 0.0016185298089142226,
+      "control_rows": 452949,
+      "decision": "promote",
+      "treatment_rows": 4077727
+    },
+    "women": {
+      "absolute_uplift": 0.0015643458935815004,
+      "control_rows": 864585,
+      "decision": "promote",
+      "treatment_rows": 7765497
+    }
+  },
+  "dataset": {
+    "archive_url": "https://research.zozo.com/data_release/open_bandit_dataset.zip",
+    "license": "CC BY 4.0",
+    "name": "Open Bandit Dataset",
+    "raw_archive_sha256": "e8ec18196582a5937381a1776382ca940689b90a18d2dcd1fb635be6df614d78",
+    "source_page": "https://research.zozo.com/data.html",
+    "synthetic": false
+  },
+  "estimator_backend": "obp-0.5.7",
+  "ope_validation": {
+    "all": {
+      "bts_on_policy_ground_truth": 0.004953225649823585,
+      "dm": 0.0046853280488458925,
+      "dr": 0.004687297710985183,
+      "effective_sample_size": 222243.32814570665,
+      "ips": 0.004694694756051506,
+      "rows": 1374327,
+      "snips": 0.004694491204069916
+    },
+    "men": {
+      "bts_on_policy_ground_truth": 0.006742727014339116,
+      "dm": 0.006181578886388442,
+      "dr": 0.006186802102423017,
+      "effective_sample_size": 111987.25149607244,
+      "ips": 0.006010953776252959,
+      "rows": 452949,
+      "snips": 0.006127318240477591
+    },
+    "women": {
+      "bts_on_policy_ground_truth": 0.006379372756180319,
+      "dm": 0.006405607320396439,
+      "dr": 0.006409153888315774,
+      "effective_sample_size": 172079.02005752514,
+      "ips": 0.006409506035843788,
+      "rows": 864585,
+      "snips": 0.006406816713539823
+    }
+  },
+  "policy_decisions": {
+    "all": {
+      "decision": "recommend_online_ab",
+      "decision_reasons": [
+        "passed_matched_offline_evaluation"
+      ],
+      "recommend_online_ab": true,
+      "evaluated_challenger": "squarecb-matched-0.04",
+      "ips_uplift_vs_matched_epsilon_greedy": 9.984396806561797e-05,
+      "matched_epsilon": 0.04,
+      "selected_policy": "squarecb-matched-0.04",
+      "snips_uplift_vs_matched_epsilon_greedy": 9.39556361004795e-05
+    }
+  },
+  "reproducibility": {
+    "n_simulations": 1000000,
+    "seed": 12345
+  },
+  "schema_version": 1
+}
