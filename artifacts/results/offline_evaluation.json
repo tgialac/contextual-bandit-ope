@@ -5,11 +5,14 @@
     "item_context_sha256": "cb725152495bb9ed90088c79eb181ce53da2aab60ed60fbf613b479f4c3a3dda",
     "random_data_sha256": "c71db50f76f065d49a9897ac985f4f4df5ccccb5211de9dd84b20093536c374d"
   },
-  "decision": "recommend_online_ab",
+  "decision": "recommend_guarded_online_ab",
   "decision_reasons": [
-    "passed_matched_offline_evaluation"
+    "passed_guarded_online_ab_gate"
   ],
-  "recommend_online_ab": true,
+  "decision_warnings": [
+    "principal_non_inferiority_inconclusive",
+    "temporal_drift_detected"
+  ],
   "estimator_backend": "obp-0.5.7",
   "estimator_order": [
     "dm",
@@ -110,6 +113,26 @@
               "lower": 2.559372745227978e-05,
               "standard_error": 3.892519844654841e-05,
               "upper": 0.00017575042631075535
+            }
+          }
+        },
+        "versus_principal": {
+          "block_hours": 1,
+          "blocks": 38,
+          "bootstrap_samples": 2000,
+          "confidence": 0.95,
+          "intervals": {
+            "ips": {
+              "estimate": 0.002234790305553702,
+              "lower": -0.001455072638046777,
+              "standard_error": 0.0019112114753582277,
+              "upper": 0.006066015981709075
+            },
+            "snips": {
+              "estimate": 0.0023511077931781922,
+              "lower": -0.00129037117567746,
+              "standard_error": 0.001896477816580071,
+              "upper": 0.006124663238511876
             }
           }
         }
@@ -221,11 +244,67 @@
       }
     }
   },
+  "launch_gate": {
+    "matched_baseline_superiority": {
+      "minimum_effect": 0.0,
+      "passed": true
+    },
+    "mode": "recommend_guarded_online_ab",
+    "passed": true,
+    "principal_non_inferiority": {
+      "estimators": {
+        "ips": {
+          "iid_lower": -0.0007001018945548159,
+          "iid_passed": false,
+          "iid_upper": 0.0051696825056622205,
+          "passed": false,
+          "time_block_lower": -0.001455072638046777,
+          "time_block_passed": false,
+          "time_block_upper": 0.006066015981709075
+        },
+        "snips": {
+          "iid_lower": -0.0006182194587701895,
+          "iid_passed": false,
+          "iid_upper": 0.005320435045126562,
+          "passed": false,
+          "time_block_lower": -0.00129037117567746,
+          "time_block_passed": false,
+          "time_block_upper": 0.006124663238511876
+        }
+      },
+      "harm_detected": false,
+      "margin": 0.0,
+      "passed": false,
+      "rule": "iid_and_time_block_lower_bounds_must_exceed_threshold",
+      "status": "inconclusive",
+      "threshold": -0.0
+    },
+    "rule": "reject_on_blocking_failure_guard_on_uncertainty",
+    "status": "inconclusive",
+    "strict_passed": false,
+    "support_and_calibration": {
+      "full_support": true,
+      "importance_weight_mean_in_range": true,
+      "primary_estimators_agree": true,
+      "principal_is_calibrated": true,
+      "sufficient_effective_sample_size": true
+    },
+    "temporal_drift": {
+      "detected": true,
+      "require_guarded_test_on_detection": true,
+      "requires_guarded_test": true,
+      "signals": [
+        "reward_rate_shift",
+        "reward_model_prediction_bias"
+      ]
+    }
+  },
   "methodology": "chronological-train-selection-final-test",
   "primary_estimators": [
     "ips",
     "snips"
   ],
+  "recommend_online_ab": true,
   "rows": 1374327,
   "selection": {
     "confidence_after_bonferroni": 0.9833333333333333,

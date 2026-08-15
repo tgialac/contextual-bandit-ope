@@ -570,6 +570,89 @@ def _temporal_drift_diagnostics(
     }
 
 
+def _principal_safety_gate(
+    principal_comparison: dict[str, dict[str, float]],
+    time_block_comparison: dict[str, object],
+    temporal_drift: dict[str, object],
+    *,
+    non_inferiority_margin: float,
+    require_guarded_test_on_temporal_drift: bool,
+) -> tuple[list[str], list[str], dict[str, object]]:
+    """Classify principal safety evidence and temporal drift.
+
+    The margin is an absolute reward-rate loss that must be chosen before looking at
+    the final holdout. Conclusive non-inferiority permits a standard A/B test, evidence
+    of harm rejects the challenger, and inconclusive evidence routes it to a guarded
+    test rather than treating uncertainty as proof of harm.
+    """
+    if not np.isfinite(non_inferiority_margin) or non_inferiority_margin < 0:
+        raise ValueError("principal non-inferiority margin must be finite and non-negative")
+
+    threshold = -non_inferiority_margin
+    block_intervals = time_block_comparison["intervals"]
+    estimator_checks: dict[str, dict[str, float | bool]] = {}
+    for estimator in ("ips", "snips"):
+        iid_lower = float(principal_comparison[estimator]["lower"])
+        iid_upper = float(principal_comparison[estimator]["upper"])
+        time_block_lower = float(block_intervals[estimator]["lower"])
+        time_block_upper = float(block_intervals[estimator]["upper"])
+        iid_passed = iid_lower > threshold
+        time_block_passed = time_block_lower > threshold
+        estimator_checks[estimator] = {
+            "iid_lower": iid_lower,
+            "iid_upper": iid_upper,
+            "time_block_lower": time_block_lower,
+            "time_block_upper": time_block_upper,
+            "iid_passed": iid_passed,
+            "time_block_passed": time_block_passed,
+            "passed": iid_passed and time_block_passed,
+        }
+
+    non_inferiority_passed = all(check["passed"] for check in estimator_checks.values())
+    harm_detected = all(
+        check["iid_upper"] < threshold and check["time_block_upper"] < threshold
+        for check in estimator_checks.values()
+    )
+    principal_status = (
+        "failed" if harm_detected else "passed" if non_inferiority_passed else "inconclusive"
+    )
+    blocking_reasons = ["principal_harm_detected"] if harm_detected else []
+    warnings = (
+        ["principal_non_inferiority_inconclusive"]
+        if not harm_detected and not non_inferiority_passed
+        else []
+    )
+
+    drift_detected = bool(temporal_drift["detected"])
+    drift_requires_guarded_test = require_guarded_test_on_temporal_drift and drift_detected
+    if drift_requires_guarded_test:
+        warnings.append("temporal_drift_detected")
+
+    return (
+        blocking_reasons,
+        warnings,
+        {
+            "principal_non_inferiority": {
+                "margin": non_inferiority_margin,
+                "threshold": threshold,
+                "rule": "iid_and_time_block_lower_bounds_must_exceed_threshold",
+                "estimators": estimator_checks,
+                "status": principal_status,
+                "passed": non_inferiority_passed,
+                "harm_detected": harm_detected,
+            },
+            "temporal_drift": {
+                "detected": drift_detected,
+                "signals": list(temporal_drift["signals"]),
+                "require_guarded_test_on_detection": require_guarded_test_on_temporal_drift,
+                "requires_guarded_test": drift_requires_guarded_test,
+            },
+            "status": principal_status,
+            "passed": not blocking_reasons and not warnings,
+        },
+    )
+
+
 def _contemporaneous_bts_value(
     parquet_root: Path, campaign: str, start_time: int, end_time: int
 ) -> dict[str, float | int]:
@@ -604,6 +687,8 @@ def benchmark_contextual_policies(
     n_bootstrap: int = 2_000,
     maximum_reward_rate_shift: float = 0.1,
     maximum_prediction_bias: float = 0.1,
+    principal_non_inferiority_margin: float = 0.0,
+    require_guarded_test_on_temporal_drift: bool = True,
     seed: int = 12345,
     model_output: Path | None = None,
 ) -> dict[str, object]:
@@ -617,6 +702,8 @@ def benchmark_contextual_policies(
     configs = default_policy_sweep() if configs is None else configs
     if not configs or len({config.name for config in configs}) != len(configs):
         raise ValueError("policy configs must be non-empty and uniquely named")
+    if not np.isfinite(principal_non_inferiority_margin) or principal_non_inferiority_margin < 0:
+        raise ValueError("principal non-inferiority margin must be finite and non-negative")
     data = load_contextual_data(parquet_root, campaign)
     random_data_path = parquet_root / f"open_bandit_dataset/random/{campaign}/{campaign}.parquet"
     item_context_path = parquet_root / f"open_bandit_dataset/random/{campaign}/item_context.parquet"
@@ -755,9 +842,7 @@ def benchmark_contextual_policies(
         (selected_config, matched_epsilon_config),
         prediction_batch_size=prediction_batch_size,
     )
-    selected_config = next(
-        config for config in final_configs if config.policy == "squarecb"
-    )
+    selected_config = next(config for config in final_configs if config.policy == "squarecb")
     (
         final_principal,
         final_candidates,
@@ -834,6 +919,7 @@ def benchmark_contextual_policies(
         "versus_matched_epsilon_greedy": time_block_comparison(
             final_candidates[matched_epsilon_config.name]
         ),
+        "versus_principal": time_block_comparison(final_principal),
     }
     final_result["time_block_bootstrap"] = time_block_bootstrap
     temporal_drift = _temporal_drift_diagnostics(
@@ -841,6 +927,13 @@ def benchmark_contextual_policies(
         final_model_metrics,
         maximum_reward_rate_shift=maximum_reward_rate_shift,
         maximum_prediction_bias=maximum_prediction_bias,
+    )
+    principal_blocking_reasons, decision_warnings, principal_safety_gate = _principal_safety_gate(
+        final_result["versus_principal"],
+        time_block_bootstrap["versus_principal"],
+        temporal_drift,
+        non_inferiority_margin=principal_non_inferiority_margin,
+        require_guarded_test_on_temporal_drift=require_guarded_test_on_temporal_drift,
     )
 
     decision_reasons: list[str] = []
@@ -856,6 +949,7 @@ def benchmark_contextual_policies(
                 decision_reasons.append(
                     f"time_block_{estimator}_not_better_{comparison.removeprefix('versus_')}"
                 )
+    decision_reasons.extend(principal_blocking_reasons)
     if final_result["minimum_action_probability"] <= 0:
         decision_reasons.append("evaluation_policy_lacks_full_support")
     if final_result["effective_sample_size"] < max(2_000, 0.01 * len(final_rows)):
@@ -866,17 +960,53 @@ def benchmark_contextual_policies(
         decision_reasons.append("ips_snips_disagreement")
     if not principal_is_calibrated:
         decision_reasons.append("principal_ope_not_calibrated_to_on_policy_reference")
-    recommend_online_ab = not decision_reasons
-    if recommend_online_ab:
-        decision_reasons.append("passed_matched_offline_evaluation")
+    if decision_reasons:
+        decision = "reject"
+    elif decision_warnings:
+        decision = "recommend_guarded_online_ab"
+        decision_reasons.append("passed_guarded_online_ab_gate")
+    else:
+        decision = "recommend_online_ab"
+        decision_reasons.append("passed_offline_launch_gate")
+    recommend_online_ab = decision != "reject"
+
+    matched_baseline_passed = all(
+        final_result["versus_matched_epsilon_greedy"][estimator]["lower"] > minimum_effect
+        and time_block_bootstrap["versus_matched_epsilon_greedy"]["intervals"][estimator]["lower"]
+        > minimum_effect
+        for estimator in ("ips", "snips")
+    )
+    launch_gate = {
+        "rule": "reject_on_blocking_failure_guard_on_uncertainty",
+        "mode": decision,
+        "matched_baseline_superiority": {
+            "minimum_effect": minimum_effect,
+            "passed": matched_baseline_passed,
+        },
+        **principal_safety_gate,
+        "support_and_calibration": {
+            "full_support": final_result["minimum_action_probability"] > 0,
+            "sufficient_effective_sample_size": final_result["effective_sample_size"]
+            >= max(2_000, 0.01 * len(final_rows)),
+            "importance_weight_mean_in_range": 0.8 <= final_result["weight_mean"] <= 1.2,
+            "primary_estimators_agree": final_result["primary_estimator_relative_disagreement"]
+            <= 0.1,
+            "principal_is_calibrated": principal_is_calibrated,
+        },
+        "strict_passed": decision == "recommend_online_ab",
+        "passed": recommend_online_ab,
+    }
 
     if model_output is not None:
         model_output.parent.mkdir(parents=True, exist_ok=True)
         final_model.save_model(model_output)
         metadata = {
-            "model_bundle_schema_version": 1,
+            "model_bundle_schema_version": 2,
             "campaign": campaign,
-            "decision": "recommend_online_ab" if recommend_online_ab else "reject",
+            "decision": decision,
+            "decision_reasons": decision_reasons,
+            "decision_warnings": decision_warnings,
+            "launch_gate": launch_gate,
             "selected_on_selection": selected_result is not None,
             "policy": {
                 "name": selected_config.name,
@@ -948,6 +1078,8 @@ def benchmark_contextual_policies(
             "temporal_drift": temporal_drift,
         },
         "decision_reasons": decision_reasons,
+        "decision_warnings": decision_warnings,
+        "launch_gate": launch_gate,
         "recommend_online_ab": recommend_online_ab,
-        "decision": "recommend_online_ab" if recommend_online_ab else "reject",
+        "decision": decision,
     }

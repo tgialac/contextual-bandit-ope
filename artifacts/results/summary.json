@@ -59,14 +59,19 @@
   },
   "policy_decisions": {
     "all": {
-      "decision": "recommend_online_ab",
+      "decision": "recommend_guarded_online_ab",
       "decision_reasons": [
-        "passed_matched_offline_evaluation"
+        "passed_guarded_online_ab_gate"
+      ],
+      "decision_warnings": [
+        "principal_non_inferiority_inconclusive",
+        "temporal_drift_detected"
       ],
       "recommend_online_ab": true,
       "evaluated_challenger": "squarecb-matched-0.04",
       "ips_uplift_vs_matched_epsilon_greedy": 9.984396806561797e-05,
       "matched_epsilon": 0.04,
+      "principal_non_inferiority_margin": 0.0,
       "selected_policy": "squarecb-matched-0.04",
       "snips_uplift_vs_matched_epsilon_greedy": 9.39556361004795e-05
     }
@@ -75,5 +80,5 @@
     "n_simulations": 1000000,
     "seed": 12345
   },
-  "schema_version": 1
+  "schema_version": 2
 }

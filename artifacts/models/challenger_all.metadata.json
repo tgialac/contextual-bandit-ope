@@ -11,7 +11,14 @@
     10,
     11
   ],
-  "decision": "recommend_online_ab",
+  "decision": "recommend_guarded_online_ab",
+  "decision_reasons": [
+    "passed_guarded_online_ab_gate"
+  ],
+  "decision_warnings": [
+    "principal_non_inferiority_inconclusive",
+    "temporal_drift_detected"
+  ],
   "feature_schema": [
     "user_feature_0",
     "user_feature_1",
@@ -28,7 +35,62 @@
   ],
   "final_test_rows": 274866,
   "item_context_sha256": "cb725152495bb9ed90088c79eb181ce53da2aab60ed60fbf613b479f4c3a3dda",
-  "model_bundle_schema_version": 1,
+  "launch_gate": {
+    "matched_baseline_superiority": {
+      "minimum_effect": 0.0,
+      "passed": true
+    },
+    "mode": "recommend_guarded_online_ab",
+    "passed": true,
+    "principal_non_inferiority": {
+      "estimators": {
+        "ips": {
+          "iid_lower": -0.0007001018945548159,
+          "iid_passed": false,
+          "iid_upper": 0.0051696825056622205,
+          "passed": false,
+          "time_block_lower": -0.001455072638046777,
+          "time_block_passed": false,
+          "time_block_upper": 0.006066015981709075
+        },
+        "snips": {
+          "iid_lower": -0.0006182194587701895,
+          "iid_passed": false,
+          "iid_upper": 0.005320435045126562,
+          "passed": false,
+          "time_block_lower": -0.00129037117567746,
+          "time_block_passed": false,
+          "time_block_upper": 0.006124663238511876
+        }
+      },
+      "harm_detected": false,
+      "margin": 0.0,
+      "passed": false,
+      "rule": "iid_and_time_block_lower_bounds_must_exceed_threshold",
+      "status": "inconclusive",
+      "threshold": -0.0
+    },
+    "rule": "reject_on_blocking_failure_guard_on_uncertainty",
+    "status": "inconclusive",
+    "strict_passed": false,
+    "support_and_calibration": {
+      "full_support": true,
+      "importance_weight_mean_in_range": true,
+      "primary_estimators_agree": true,
+      "principal_is_calibrated": true,
+      "sufficient_effective_sample_size": true
+    },
+    "temporal_drift": {
+      "detected": true,
+      "require_guarded_test_on_detection": true,
+      "requires_guarded_test": true,
+      "signals": [
+        "reward_rate_shift",
+        "reward_model_prediction_bias"
+      ]
+    }
+  },
+  "model_bundle_schema_version": 2,
   "model_sha256": "4847da022219895160ba918e6a5a2b0c9f1887cc617d8de823ad80435012955d",
   "n_actions": 80,
   "policy": {

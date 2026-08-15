@@ -5,6 +5,7 @@ from bandit_engine.contextual import (
     ContextualData,
     PolicyConfig,
     _calibrate_squarecb_gamma,
+    _principal_safety_gate,
     _temporal_drift_diagnostics,
     candidate_features,
     chronological_split,
@@ -118,3 +119,119 @@ def test_temporal_drift_reports_named_signals() -> None:
         "reward_rate_shift",
         "reward_model_prediction_bias",
     ]
+
+
+def _comparison_bounds(
+    iid_lower: float,
+    block_lower: float,
+    *,
+    iid_upper: float = 0.002,
+    block_upper: float = 0.002,
+) -> tuple[dict, dict]:
+    comparison = {
+        estimator: {"estimate": 0.001, "lower": iid_lower, "upper": iid_upper}
+        for estimator in ("ips", "snips")
+    }
+    time_block = {
+        "intervals": {
+            estimator: {"estimate": 0.001, "lower": block_lower, "upper": block_upper}
+            for estimator in ("ips", "snips")
+        }
+    }
+    return comparison, time_block
+
+
+def test_principal_safety_gate_requires_iid_and_time_block_non_inferiority() -> None:
+    comparison, time_block = _comparison_bounds(iid_lower=0.0001, block_lower=-0.0006)
+    blocking_reasons, warnings, gate = _principal_safety_gate(
+        comparison,
+        time_block,
+        {"detected": False, "signals": []},
+        non_inferiority_margin=0.0005,
+        require_guarded_test_on_temporal_drift=True,
+    )
+
+    assert blocking_reasons == []
+    assert warnings == ["principal_non_inferiority_inconclusive"]
+    assert not gate["passed"]
+    assert gate["status"] == "inconclusive"
+    assert gate["principal_non_inferiority"]["threshold"] == -0.0005
+
+
+def test_principal_safety_gate_accepts_prespecified_margin() -> None:
+    comparison, time_block = _comparison_bounds(iid_lower=-0.0004, block_lower=-0.0003)
+    blocking_reasons, warnings, gate = _principal_safety_gate(
+        comparison,
+        time_block,
+        {"detected": False, "signals": []},
+        non_inferiority_margin=0.0005,
+        require_guarded_test_on_temporal_drift=True,
+    )
+
+    assert blocking_reasons == []
+    assert warnings == []
+    assert gate["passed"]
+    assert gate["status"] == "passed"
+    assert all(
+        check["passed"] for check in gate["principal_non_inferiority"]["estimators"].values()
+    )
+
+
+def test_principal_safety_gate_routes_drift_to_guarded_test_unless_overridden() -> None:
+    comparison, time_block = _comparison_bounds(iid_lower=0.0001, block_lower=0.0001)
+    drift = {"detected": True, "signals": ["reward_rate_shift"]}
+
+    blocking_reasons, warnings, guarded_gate = _principal_safety_gate(
+        comparison,
+        time_block,
+        drift,
+        non_inferiority_margin=0.0,
+        require_guarded_test_on_temporal_drift=True,
+    )
+    override_blocking, override_warnings, override_gate = _principal_safety_gate(
+        comparison,
+        time_block,
+        drift,
+        non_inferiority_margin=0.0,
+        require_guarded_test_on_temporal_drift=False,
+    )
+
+    assert blocking_reasons == []
+    assert warnings == ["temporal_drift_detected"]
+    assert guarded_gate["temporal_drift"]["requires_guarded_test"]
+    assert override_blocking == []
+    assert override_warnings == []
+    assert override_gate["passed"]
+    assert not override_gate["temporal_drift"]["requires_guarded_test"]
+
+
+def test_principal_safety_gate_rejects_evidence_of_harm() -> None:
+    comparison, time_block = _comparison_bounds(
+        iid_lower=-0.002,
+        block_lower=-0.002,
+        iid_upper=-0.001,
+        block_upper=-0.001,
+    )
+    blocking_reasons, warnings, gate = _principal_safety_gate(
+        comparison,
+        time_block,
+        {"detected": False, "signals": []},
+        non_inferiority_margin=0.0005,
+        require_guarded_test_on_temporal_drift=True,
+    )
+
+    assert blocking_reasons == ["principal_harm_detected"]
+    assert warnings == []
+    assert gate["status"] == "failed"
+
+
+def test_principal_safety_gate_rejects_invalid_margin() -> None:
+    comparison, time_block = _comparison_bounds(iid_lower=0.0, block_lower=0.0)
+    with pytest.raises(ValueError, match="non-inferiority margin"):
+        _principal_safety_gate(
+            comparison,
+            time_block,
+            {"detected": False, "signals": []},
+            non_inferiority_margin=-0.001,
+            require_guarded_test_on_temporal_drift=True,
+        )
