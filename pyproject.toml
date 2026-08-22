@@ -2,6 +2,7 @@
 name = "contextual-bandit-ope"
 version = "0.1.0"
 requires-python = ">=3.10,<3.11"
+scripts = { nonuniform-policy-sweep = "bandit_engine.cli:main" }
 dependencies = [
   "lightgbm>=4.6,<5",
   "numpy>=1.23,<3",

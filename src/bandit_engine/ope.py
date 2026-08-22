@@ -103,7 +103,7 @@ def _to_obp_arrays(inputs: OpeInputs, *, require_reward_model: bool) -> _ObpArra
 
 
 def estimate_policy_values(inputs: OpeInputs) -> dict[str, float]:
-    """Run OBP estimators in the same sequence presented by Adyen."""
+    """Run OBP estimators in the documented sequence."""
     arrays = _to_obp_arrays(inputs, require_reward_model=True)
     assert arrays.estimated_rewards is not None
     common = {

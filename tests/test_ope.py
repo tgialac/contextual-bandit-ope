@@ -46,7 +46,7 @@ def test_direct_and_doubly_robust() -> None:
     assert direct_method(dm_only) == pytest.approx(0.5)
 
 
-def test_obp_runs_estimators_in_adyen_order() -> None:
+def test_obp_runs_estimators_in_documented_order() -> None:
     data = OpeInputs(
         reward=np.array([1.0, 0.0]),
         behavior_propensity=np.array([0.5, 0.5]),

@@ -4,13 +4,17 @@ import pytest
 from bandit_engine.contextual import (
     ContextualData,
     PolicyConfig,
+    _action_space_breakdown,
     _calibrate_squarecb_gamma,
+    _comparison_baseline,
+    _materialize_squarecb_configs,
     _principal_safety_gate,
     _temporal_drift_diagnostics,
     candidate_features,
     chronological_split,
     default_policy_sweep,
     epsilon_greedy_distribution,
+    nonuniform_gamma_sweep,
     observed_features,
     policy_distribution,
     squarecb_distribution,
@@ -54,7 +58,7 @@ def test_policy_distribution_requires_its_parameter() -> None:
         )
 
 
-def test_policy_sweep_matches_adyen_comparison() -> None:
+def test_default_policy_sweep_matches_baseline_comparison() -> None:
     configs = default_policy_sweep()
     assert [config.name for config in configs] == [
         "epsilon-greedy-0.01",
@@ -64,6 +68,88 @@ def test_policy_sweep_matches_adyen_comparison() -> None:
         "squarecb-matched-0.04",
         "squarecb-matched-0.06",
     ]
+
+
+def test_nonuniform_gamma_sweep_keeps_expected_gammas() -> None:
+    configs = nonuniform_gamma_sweep()
+    assert [config.name for config in configs] == [
+        "epsilon-greedy-0.01",
+        "epsilon-greedy-0.04",
+        "epsilon-greedy-0.06",
+        "squarecb-gamma-1k",
+        "squarecb-gamma-4k",
+        "squarecb-gamma-7k",
+        "squarecb-gamma-10k",
+        "squarecb-gamma-50k",
+    ]
+    assert [config.gamma for config in configs[3:]] == [
+        1_000.0,
+        4_000.0,
+        7_000.0,
+        10_000.0,
+        50_000.0,
+    ]
+    assert [config.matched_epsilon for config in configs[3:]] == [None, None, None, None, None]
+
+
+def test_materialize_preserves_explicit_gamma() -> None:
+    class Model:
+        def predict(self, features: np.ndarray) -> np.ndarray:
+            return np.tile(np.array([0.1, 0.9]), len(features) // 2)
+
+    config = nonuniform_gamma_sweep()[3]
+    materialized = _materialize_squarecb_configs(
+        Model(),
+        _data(),
+        np.array([0, 1]),
+        (config,),
+        prediction_batch_size=2,
+    )
+
+    assert materialized[0].gamma == 1_000.0
+
+
+def test_comparison_baseline_uses_measured_exploration_for_fixed_gamma() -> None:
+    configs = {config.epsilon: config for config in default_policy_sweep()[:3]}
+    squarecb = nonuniform_gamma_sweep()[3]
+    diagnostics = {
+        "epsilon-greedy-0.01": {"effective_exploration_rate": 0.01},
+        "epsilon-greedy-0.04": {"effective_exploration_rate": 0.04},
+        "epsilon-greedy-0.06": {"effective_exploration_rate": 0.06},
+        squarecb.name: {"effective_exploration_rate": 0.045},
+    }
+
+    baseline = _comparison_baseline(squarecb, configs, diagnostics)
+
+    assert baseline.name == "epsilon-greedy-0.04"
+
+
+def test_action_space_breakdown_reports_target_and_logged_exploration() -> None:
+    breakdown = _action_space_breakdown(
+        np.array([2, 2, 4, 4], dtype=np.int64),
+        np.array([0.1, 0.3, 0.2, 0.4]),
+        np.array([True, False, True, False]),
+        np.ones(4),
+        np.array([1.0, 0.0, 1.0, 0.0]),
+    )
+
+    assert breakdown["2"]["rows"] == 2
+    assert breakdown["2"]["target_effective_exploration_rate"] == pytest.approx(0.2)
+    assert breakdown["2"]["logged_non_greedy_rate"] == pytest.approx(0.5)
+    assert breakdown["2"]["exploration_reward_snips"] == pytest.approx(1.0)
+    assert breakdown["2"]["exploitation_reward_snips"] == pytest.approx(0.0)
+    assert breakdown["4"]["target_effective_exploration_rate"] == pytest.approx(0.3)
+
+
+def test_action_space_breakdown_rejects_invalid_sizes() -> None:
+    with pytest.raises(ValueError, match="positive"):
+        _action_space_breakdown(
+            np.array([0, 2], dtype=np.int64),
+            np.array([0.1, 0.2]),
+            np.array([True, False]),
+            np.ones(2),
+            np.array([1.0, 0.0]),
+        )
 
 
 def test_squarecb_gamma_matches_effective_exploration() -> None:

@@ -31,6 +31,7 @@ class ContextualData:
     item_features: npt.NDArray[np.float32]
     event_time: IntArray
     user_category_mappings: tuple[dict[str, int], ...]
+    action_space_size: IntArray | None = None
 
 
 @dataclass(frozen=True)
@@ -221,6 +222,33 @@ def default_policy_sweep() -> tuple[PolicyConfig, ...]:
     )
 
 
+def nonuniform_gamma_sweep() -> tuple[PolicyConfig, ...]:
+    """Return the fixed-gamma non-uniform exploration sweep.
+
+    The paper reports SquareCB learning-rate values of 1K, 4K, 7K, 10K, and
+    50K alongside 1%, 4%, and 6% epsilon-greedy baselines.  The benchmark
+    chooses each SquareCB comparison baseline from the measured effective
+    exploration rates, because the paper's gamma values are not portable
+    across reward models and datasets.
+    """
+    epsilon_configs = default_policy_sweep()[:3]
+    squarecb_configs = tuple(
+        PolicyConfig(
+            name=f"squarecb-gamma-{int(gamma / 1000):g}k",
+            policy="squarecb",
+            gamma=gamma,
+        )
+        for gamma in (
+            1_000.0,
+            4_000.0,
+            7_000.0,
+            10_000.0,
+            50_000.0,
+        )
+    )
+    return epsilon_configs + squarecb_configs
+
+
 def _calibrate_squarecb_gamma(
     score_gaps: FloatArray,
     best_action: IntArray,
@@ -262,8 +290,8 @@ def _materialize_squarecb_configs(
     squarecb_configs = [config for config in configs if config.policy == "squarecb"]
     if not squarecb_configs:
         return configs
-    if any(config.matched_epsilon is None for config in squarecb_configs):
-        raise ValueError("SquareCB configs require matched_epsilon")
+    if any(config.gamma is None and config.matched_epsilon is None for config in squarecb_configs):
+        raise ValueError("SquareCB configs require gamma or matched_epsilon")
     sampled_rows = rows[
         np.linspace(0, len(rows) - 1, min(calibration_rows, len(rows)), dtype=np.int64)
     ]
@@ -282,11 +310,39 @@ def _materialize_squarecb_configs(
         if config.policy != "squarecb":
             calibrated.append(config)
             continue
+        if config.gamma is not None:
+            calibrated.append(config)
+            continue
         assert config.matched_epsilon is not None
         target_rate = config.matched_epsilon * (1 - 1 / n_actions)
         gamma = _calibrate_squarecb_gamma(score_gaps, best_action, target_rate)
         calibrated.append(replace(config, gamma=gamma))
     return tuple(calibrated)
+
+
+def _comparison_baseline(
+    config: PolicyConfig,
+    epsilon_configs: dict[float, PolicyConfig],
+    diagnostics: dict[str, dict[str, object]],
+) -> PolicyConfig:
+    """Choose the epsilon baseline for a policy comparison.
+
+    Explicit ``matched_epsilon`` values are retained for the original
+    calibrated sweep.  Fixed SquareCB gamma values use the nearest measured
+    effective exploration rate instead of assuming that gamma transfers
+    between datasets.
+    """
+    if config.matched_epsilon is not None:
+        return epsilon_configs[config.matched_epsilon]
+    if config.policy != "squarecb":
+        raise ValueError("only SquareCB configs can select a comparison baseline")
+    target_rate = float(diagnostics[config.name]["effective_exploration_rate"])
+    return min(
+        epsilon_configs.values(),
+        key=lambda baseline: abs(
+            target_rate - float(diagnostics[baseline.name]["effective_exploration_rate"])
+        ),
+    )
 
 
 def _train_model(features: npt.NDArray[np.float32], reward: FloatArray, seed: int) -> lgb.Booster:
@@ -362,6 +418,43 @@ def _weighted_reward(
     return float(np.dot(weights[mask], reward[mask]) / denominator)
 
 
+def _action_space_breakdown(
+    action_space_size: IntArray,
+    target_exploration: FloatArray,
+    logged_exploration: npt.NDArray[np.bool_],
+    weights: FloatArray,
+    reward: FloatArray,
+) -> dict[str, dict[str, float | int | None]]:
+    """Summarize exploration by the number of actions available per context.
+
+    Open Bandit Dataset has a fixed action space, so its report contains one
+    bucket.  The optional ``ContextualData.action_space_size`` field allows a
+    payment-style dynamic action adapter to provide multiple buckets later
+    without changing the policy scoring API.
+    """
+    arrays = (action_space_size, target_exploration, logged_exploration, weights, reward)
+    if any(array.ndim != 1 for array in arrays):
+        raise ValueError("action-space breakdown inputs must be one-dimensional")
+    if len({len(array) for array in arrays}) != 1 or len(reward) == 0:
+        raise ValueError("action-space breakdown inputs must be non-empty and equal in length")
+    if np.any(action_space_size < 1):
+        raise ValueError("action-space sizes must be positive")
+
+    breakdown: dict[str, dict[str, float | int | None]] = {}
+    for size in np.unique(action_space_size):
+        rows = action_space_size == size
+        explored = rows & logged_exploration
+        exploited = rows & ~logged_exploration
+        breakdown[str(int(size))] = {
+            "rows": int(rows.sum()),
+            "target_effective_exploration_rate": float(target_exploration[rows].mean()),
+            "logged_non_greedy_rate": float(logged_exploration[rows].mean()),
+            "exploration_reward_snips": _weighted_reward(weights, reward, explored),
+            "exploitation_reward_snips": _weighted_reward(weights, reward, exploited),
+        }
+    return breakdown
+
+
 def _score_policies(
     model: lgb.Booster,
     data: ContextualData,
@@ -373,7 +466,7 @@ def _score_policies(
 ) -> tuple[
     OpeInputs,
     dict[str, OpeInputs],
-    dict[str, dict[str, float]],
+    dict[str, dict[str, object]],
     dict[str, float],
 ]:
     from bandit_engine.ope import OpeInputs
@@ -388,7 +481,13 @@ def _score_policies(
     }
     q_values = {name: np.empty(n_rows, dtype=np.float64) for name in propensities}
     oracle_best = np.empty(n_rows, dtype=np.int64)
+    target_exploration = {config.name: np.empty(n_rows, dtype=np.float64) for config in configs}
     n_actions = data.item_features.shape[0]
+    action_space_size = (
+        data.action_space_size[rows]
+        if data.action_space_size is not None
+        else np.full(n_rows, n_actions, dtype=np.int64)
+    )
     diagnostics = {
         config.name: {
             "minimum_action_probability": 1.0,
@@ -425,8 +524,9 @@ def _score_policies(
             diagnostics[config.name]["entropy_sum"] += float(
                 -np.sum(distribution[positive] * np.log(distribution[positive]))
             )
+            target_exploration[config.name][start:stop] = 1.0 - distribution[local, best_action]
             diagnostics[config.name]["exploration_probability_sum"] += float(
-                np.sum(1.0 - distribution[local, best_action])
+                target_exploration[config.name][start:stop].sum()
             )
             diagnostics[config.name]["action_probability_sum"] += distribution.sum(axis=0)
 
@@ -461,6 +561,13 @@ def _score_policies(
         )
         policy_diagnostics["exploration_reward_snips"] = _weighted_reward(
             weights, reward, ~exploitation
+        )
+        policy_diagnostics["action_space_breakdown"] = _action_space_breakdown(
+            action_space_size,
+            target_exploration[config.name],
+            ~exploitation,
+            weights,
+            reward,
         )
         policy_diagnostics["action_probability_gini"] = float(gini)
         policy_diagnostics["effective_number_of_actions"] = float(
@@ -739,10 +846,8 @@ def benchmark_contextual_policies(
         if config.policy == "epsilon-greedy" and config.epsilon is not None
     }
     squarecb_configs = [config for config in configs if config.policy == "squarecb"]
-    if not squarecb_configs or any(
-        config.matched_epsilon not in epsilon_configs for config in squarecb_configs
-    ):
-        raise ValueError("every SquareCB challenger requires a matched epsilon-greedy baseline")
+    if not squarecb_configs or not epsilon_configs:
+        raise ValueError("the policy sweep requires SquareCB and epsilon-greedy configs")
     (
         selection_principal,
         selection_candidates,
@@ -770,8 +875,10 @@ def benchmark_contextual_policies(
     ]
     selection_by_name = {result["name"]: result for result in selection_results}
     matched_exploration_pairs = []
+    matched_baseline_names: dict[str, str] = {}
     for config in squarecb_configs:
-        baseline = epsilon_configs[config.matched_epsilon]
+        baseline = _comparison_baseline(config, epsilon_configs, selection_diagnostics)
+        matched_baseline_names[config.name] = baseline.name
         comparison = {
             estimator: paired_policy_difference_interval(
                 selection_candidates[config.name],
@@ -785,7 +892,7 @@ def benchmark_contextual_policies(
         epsilon_rate = selection_diagnostics[baseline.name]["effective_exploration_rate"]
         matched_exploration_pairs.append(
             {
-                "target_epsilon": config.matched_epsilon,
+                "target_epsilon": baseline.epsilon,
                 "squarecb_policy": config.name,
                 "epsilon_greedy_policy": baseline.name,
                 "squarecb_gamma": config.gamma,
@@ -829,7 +936,9 @@ def benchmark_contextual_policies(
             ),
         )
     )
-    matched_epsilon_config = epsilon_configs[selected_config.matched_epsilon]
+    matched_epsilon_config = next(
+        config for config in configs if config.name == matched_baseline_names[selected_config.name]
+    )
 
     final_train_rows = np.concatenate([train_rows, selection_rows])
     final_model = _train_model(

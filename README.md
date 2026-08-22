@@ -31,6 +31,23 @@ train or select SquareCB.
    principal comparison is inconclusive or temporal drift is present, and a standard
    A/B test after clean non-inferiority evidence.
 
+For a fixed-gamma non-uniform exploration study, use `nonuniform_gamma_sweep()` instead
+of the default matched sweep. It evaluates the 1%, 4%, and 6% epsilon-greedy baselines plus
+SquareCB gamma values of 1K, 4K, 7K, 10K, and 50K. Policy diagnostics also include an
+`action_space_breakdown` keyed by the number of available actions, with target and
+logged non-greedy rates and exploration/exploitation reward estimates. The
+Open Bandit Dataset has a fixed action space, so it produces one bucket; a future
+payment-data adapter can populate `ContextualData.action_space_size` to produce
+dynamic-action buckets.
+
+The full-data benchmark can be reproduced with:
+
+```bash
+uv run nonuniform-policy-sweep \
+  --data-root data/parquet \
+  --output artifacts/runtime/nonuniform-sweep.json
+```
+
 The production-safety check follows high-confidence policy-improvement practice: use
 the lower confidence bound of challenger minus principal, rather than the point
 estimate alone. A configurable non-inferiority margin represents the largest acceptable
@@ -97,6 +114,43 @@ uv sync --extra offline --extra dev
 uv run pytest -q
 uv run ruff check src tests
 ```
+
+## Next steps
+
+The current dataset is a fixed-action click dataset, so the next updates should
+adapt the production-style methodology to the data that is actually available
+before adding new infrastructure.
+
+1. **Dynamic-action adapter.** Add an `available_actions` mask derived from the item
+   context and validate it against every logged action. Update candidate scoring,
+   Epsilon-Greedy, SquareCB, propensities, and OPE support checks to operate on the
+   eligible actions for each row. Acceptance criterion: policies remain normalized,
+   every logged action has positive support, and action-space buckets contain more
+   than one group.
+2. **Effective-exploration calibration.** Keep the fixed gamma sweep as a reference,
+   but calibrate the deployed gamma on the selection split because gamma is not
+   portable across reward models. Persist the measured effective exploration rate and
+   the calibration sample provenance with each result.
+3. **Temporal model generations.** Train successive models on chronological windows,
+   then measure reward rate, action coverage, positive/negative class balance, and
+   performance drift from one generation to the next. This exposes feedback loops
+   caused by logged bandit selection without requiring payment-specific data.
+4. **Counterfactual training diagnostics.** Compare the current ERM reward model with
+   propensity-weighted and clipped training objectives. Report clipping bias, weight
+   variance, effective sample size, calibration, and policy value on the untouched
+   holdout.
+5. **Repeated temporal validation.** Replace the single final comparison with several
+   chronological evaluation windows and compare DM, IPS, SNIPS, and DR against the
+   available on-policy reference logs. Report correlation, RMSE, confidence coverage,
+   and stability as sample size grows.
+6. **Scale only after correctness.** Keep the current Polars/Numpy path as the
+   reference implementation. Add partitioned or Spark aggregation only after the
+   dynamic-action and multi-window results are reproducible locally.
+
+Each step should add a focused test, a saved JSON result under `artifacts/runtime/`,
+and a short README update with the observed limitation. Do not treat a positive offline
+estimate as sufficient evidence for rollout; use the existing guarded experiment path
+for any policy that has not been validated on-policy.
 
 The dataset is intentionally excluded from Git. Place the converted Parquet files at:
 
